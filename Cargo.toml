@@ -38,6 +38,7 @@ serde_json = "1"
 signal-hook = "0.4"
 
 [dev-dependencies]
+quint-connect = "0.1.2"
 tempfile = "3"
 
 [profile.release]

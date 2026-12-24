@@ -181,6 +181,53 @@ fn reservation_is_single_use_across_same_and_reopened_connections() -> Result<()
 }
 
 #[test]
+fn recurring_occurrence_due_again_after_a_clock_correction_is_not_repeated() -> Result<()> {
+    let root = tempdir()?;
+    let created = utc(2030, 1, 1, 0, 0, 0)?;
+    let first = utc(2030, 1, 1, 0, 1, 0)?;
+    let mut store = Store::open(root.path())?;
+    let job = store.add(definition("true", recurring("* * * * *")), created)?;
+    let run = store
+        .reserve(job.id, first, first)?
+        .ok_or_else(|| anyhow!("the first occurrence was not reserved"))?;
+    store.finish(run.id, completion(RunStatus::Succeeded, Some(0)), first)?;
+
+    // The clock steps back before the job is resumed, so the same minute is scheduled again.
+    store.pause(job.id)?;
+    store.resume(job.id, created, false)?;
+    assert_eq!(store.get(job.id)?.next_at, Some(first));
+
+    assert!(store.reserve(job.id, first, first)?.is_none());
+    let job = store.get(job.id)?;
+    assert_eq!(job.state, JobState::Active);
+    assert_eq!(job.next_at, Some(utc(2030, 1, 1, 0, 2, 0)?));
+    assert_eq!(store.history(Some(job.id))?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn oneoff_moved_back_to_its_consumed_instant_completes_without_a_second_run() -> Result<()> {
+    let root = tempdir()?;
+    let at = utc(2030, 1, 1, 0, 1, 0)?;
+    let later = utc(2030, 1, 1, 0, 2, 0)?;
+    let mut store = Store::open(root.path())?;
+    let job = store.add(definition("true", one_off(at)), at)?;
+    let run = store
+        .reserve(job.id, at, at)?
+        .ok_or_else(|| anyhow!("the one-off was not reserved"))?;
+    store.edit(job.id, definition("true", one_off(later)), at)?;
+    store.finish(run.id, completion(RunStatus::Succeeded, Some(0)), at)?;
+    store.edit(job.id, definition("true", one_off(at)), at)?;
+
+    assert!(store.reserve(job.id, at, at)?.is_none());
+    let job = store.get(job.id)?;
+    assert_eq!(job.state, JobState::Completed);
+    assert_eq!(job.next_at, None);
+    assert_eq!(store.history(Some(job.id))?.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn overlapping_recurring_occurrences_are_skipped_without_a_queue() -> Result<()> {
     let root = tempdir()?;
     let initial = utc(2025, 3, 1, 10, 0, 0)?;

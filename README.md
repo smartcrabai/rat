@@ -142,10 +142,13 @@ npm ci
 npm run typecheck
 npm test
 npm run run
+npm run mbt
 npm run verify
 ```
 
-Quint checks scheduling uniqueness, overlap skips, pause and resume, recovery from NeedsReview, preventing starts after deletion, and the absence of automatic retries. Its state space is a finite model with one one-shot Job, one recurring Job, three recurring occurrences, and times 0 through 3. Randomized runs use 10,000 traces of 20 steps each; TLC bounded verification checks 12 steps. These checks do not establish OS process-start or persistence atomicity, nor do they formally prove the entire Rust implementation. Correspondence with the implementation is checked by unit and end-to-end tests.
+Quint checks scheduling uniqueness, overlap skips, edits, pause and resume, recovery from NeedsReview, clock corrections, preventing starts after deletion, and the absence of automatic retries. Its state space is a finite model with one one-shot Job that moves between two instants, one recurring Job, three recurring occurrences, and times 0 through 3. Randomized runs use 10,000 traces of 20 steps each; TLC checks the invariants in every reachable state of the model. These checks do not establish OS process-start or persistence atomicity, nor do they formally prove the entire Rust implementation.
+
+`npm run mbt` ties the model to the implementation: [quint-connect](https://github.com/informalsystems/quint-connect) generates 500 random traces of up to 30 steps and [tests/scheduler_mbt.rs](tests/scheduler_mbt.rs) replays each of them against `Store` on a temporary database, comparing job states, next occurrences, and runs after every step. The seed is fixed so that CI is reproducible; change it in the test to explore other traces. When you change a transition in `src/store.rs`, change the model with it. Process launching, output capture, the daemon loop, time zones, and cron rules other than every minute are outside the model and are checked by unit and end-to-end tests.
 
 ## Out of scope
 
