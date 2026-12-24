@@ -333,6 +333,9 @@ impl Store {
 
     /// Reserves the specified due occurrence, recording a skipped run if another run is active.
     ///
+    /// An occurrence that already has a run is consumed without a second one. A corrected clock
+    /// or an edit can make such an occurrence due again.
+    ///
     /// # Errors
     /// Returns an error if the schedule, database, or stored job data cannot be read or updated.
     pub fn reserve(
@@ -364,6 +367,24 @@ impl Store {
             [job_id],
             |row| row.get::<_, bool>(0),
         )?;
+        let already_run = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM runs WHERE job_id = ?1 AND scheduled_at = ?2)",
+            params![job_id, timestamp(scheduled_at)],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if already_run {
+            let state = if next_at.is_none() && !has_in_flight {
+                JobState::Completed
+            } else {
+                job.state
+            };
+            transaction.execute(
+                "UPDATE jobs SET state = ?1, next_at = ?2 WHERE id = ?3",
+                params![job_state_name(state), next_at.map(timestamp), job_id],
+            )?;
+            transaction.commit()?;
+            return Ok(None);
+        }
         let status = if has_in_flight {
             RunStatus::Skipped
         } else {
